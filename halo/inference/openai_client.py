@@ -74,8 +74,15 @@ async def generate_openai_response(
     max_tokens: int = 512,
     tools: list[dict] | None = None,
     request_timeout: float = REQUEST_TIMEOUT_SECONDS,
+    top_p: float | None = None,
+    top_k: int | None = None,
+    seed: int | None = None,
+    extra_body: Mapping[str, Any] | None = None,
 ) -> OpenAIResponse:
-    """``temperature`` ``None`` keeps the served default, which reasoning models require."""
+    """``temperature`` ``None`` keeps the served default, which reasoning models require. ``top_p``, ``top_k`` and
+    ``seed`` go out only when given, ``top_k`` in the request body since the OpenAI schema has no such field.
+    ``extra_body`` adds fields the OpenAI schema lacks to that body, such as an endpoint's reasoning switch; it may not
+    set ``top_k`` as well."""
     if isinstance(messages, str):
         messages = [{"role": "user", "content": messages}]
 
@@ -89,6 +96,15 @@ async def generate_openai_response(
         request["temperature"] = temperature
     if tools is not None:
         request["tools"] = tools
+    if top_p is not None:
+        request["top_p"] = top_p
+    if extra_body and top_k is not None and "top_k" in extra_body:
+        raise ValueError("top_k is given both as an argument and in extra_body; pass it once")
+    body = {**(extra_body or {}), **({"top_k": top_k} if top_k is not None else {})}
+    if body:
+        request["extra_body"] = body
+    if seed is not None:
+        request["seed"] = seed
 
     completion = await chat_completion(client, **request)
     choice = completion.choices[0]

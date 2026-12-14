@@ -46,6 +46,32 @@ def test_generate_sends_tools_only_when_given():
     assert client.captured["tools"] == tools
 
 
+def test_generate_sends_top_p_top_k_and_seed_only_when_given():
+    client = RecordingChatClient()
+    asyncio.run(generate_openai_response("m", "hi", client=client))
+    assert not {"top_p", "extra_body", "seed"} & client.captured.keys()
+    asyncio.run(generate_openai_response("m", "hi", client=client, top_p=0.95, top_k=20, seed=2))
+    assert (client.captured["top_p"], client.captured["extra_body"], client.captured["seed"]) == (
+        0.95,
+        {"top_k": 20},
+        2,
+    )
+
+
+def test_generate_merges_extra_body_with_top_k_and_refuses_top_k_twice():
+    """An endpoint's own fields (a reasoning switch) reach the request body beside ``top_k``, and a ``top_k`` given
+    twice is refused instead of one silently winning."""
+    client = RecordingChatClient()
+    switch = {"reasoning": {"enabled": False}}
+    asyncio.run(generate_openai_response("m", "hi", client=client, extra_body=switch))
+    assert client.captured["extra_body"] == switch
+    asyncio.run(generate_openai_response("m", "hi", client=client, extra_body=switch, top_k=20))
+    assert client.captured["extra_body"] == {"reasoning": {"enabled": False}, "top_k": 20}
+    assert switch == {"reasoning": {"enabled": False}}
+    with pytest.raises(ValueError, match="top_k is given both"):
+        asyncio.run(generate_openai_response("m", "hi", client=client, extra_body={"top_k": 5}, top_k=20))
+
+
 def _empty_completion(error=None):
     """A 200 reply with no choices; ``error`` is the body an aggregator puts beside them, absent when
     None (the shape an SDK object has when the server sent no error either)."""

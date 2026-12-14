@@ -1,0 +1,62 @@
+# Environmental GRPO — the own-memory mark-reading episode (agent-docs/data/mark-reading-gate.md): one hidden routing
+#   rule and 12 orders, each answer followed by a user turn with its true mark and the next order; the reward is the
+#   share answered right. LoRA from the final SFT model (the merged output of qwen3-4b-mark-reading-replay-lora.yaml,
+#   as competition/reproduce.sh writes it) on one GPU against one vLLM server. Write the rows first,
+#   from rules no other training row holds, checked against the eval rows:
+#   python scripts/before_training/prepare_mark_reading.py --training episode --seed 2 --mode direct --first_rule 30000
+#     --rules_per_tier 1000 --items_per_rule 1 --attempts_per_item 12 --output_path mark-reading/episode-seed2.jsonl
+#     --exclude <eval rows files>
+# Launch: a vLLM server serving the same model with --weight-transfer-config '{"backend":"nccl"}'
+#   --return-tokens-as-token-ids --logprobs-mode processed_logprobs on its own GPU, then
+#   torchrun --nproc_per_node=1 scripts/training/grpo/environmental.py <this config> --rollout_server_url=http://<server>:8000
+# Each step plays 8 episodes for each of 8 rules (8 episodes x 8 accumulation steps).
+
+# --- Model ---
+model_name_or_path: checkpoints/sft-qwen3-4b-mark-reading-replay-lora/merged
+attn_implementation: flash_attention_2
+
+# --- Environment ---
+environment_type: mark_reading_episode
+max_turns: 14                  # 12 orders and two recovered turns
+environment_kwargs:
+  max_length_cutoff_recoveries: 2
+rewards:
+  - source: environment        # the share of orders answered right, weight 1.0
+context_fields: [episode]      # the spec the environment draws each episode from
+
+# --- Rollouts ---
+rollout_temperature: 1.0
+rollout_top_p: 1.0
+rollout_max_tokens: 32         # per turn; a boxed route takes about 7 tokens
+rollout_actor_budget: 32       # the default 256 actors ran a one-GPU HF Jobs container out of threads
+
+# --- Dataset ---
+dataset: ./mark-reading/episode-seed2.jsonl
+
+# --- GRPO Hyperparameters ---
+num_generations: 8             # episodes per rule; each is scored against the mean of its group
+beta: 0.0                      # no KL term against the start model
+num_iterations: 1
+scale_rewards: batch           # global batch std; a per-group std divides by about 0 on a uniform group
+
+# --- Training ---
+per_device_train_batch_size: 8
+gradient_accumulation_steps: 8
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-05
+lr_scheduler_type: constant
+max_steps: 50                  # a 150-step run peaked at step 50 on held-out episodes and fell below its start by 150
+early_stop_logratio_gap: 0.05  # that run's trainer-vs-sampler gap stayed under 0.037 to step 50; this stops it at 83
+
+# --- LoRA ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_dropout: 0.0
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# --- Output ---
+output_dir: checkpoints/mark-reading-episode-qwen3-4b-lora
+save_steps: 25
+logging_first_step: true

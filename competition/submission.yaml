@@ -7,7 +7,7 @@
 # are. Section 7 also says which submission is judged.
 #
 # You submit by pushing your final code, with this file filled in, to your public fork before the cutoff,
-# Dec 10, 11:59 PM CET. Pull requests are not submissions, and nothing replies when you push. The judges
+# Dec 13, 11:59 PM PT (Dec 14, 7:59 AM UTC). Pull requests are not submissions, and nothing replies when you push. The judges
 # rerun and measure your submission after the cutoff.
 #
 # Nothing checks this file before then. Keep to the fields below and to the type of each value: a key this
@@ -23,23 +23,23 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: ""
+track: "ft-hf"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: []
+partner_tracks: ["modal", "openrouter"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Qwen3-4B learns to route orders from right-and-wrong marks on past attempts"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "We post-trained Qwen/Qwen3-4B-Instruct-2507 with Halo to read past attempts marked right or wrong and name the route of a new order under a hidden rule, in about 7 tokens and with no reasoning. The base model mostly copies routes it sees and ignores the marks. The task, its exact perfect reader, the scorer, an own-memory episode environment and the table scripts are new code in halo/data/mark_reading/, halo/environments/tasks/mark_reading.py, halo/entrypoints/ and competition/results/. Training has two stages: a LoRA SFT on 48,000 synthetic items answered by the perfect reader, mixed with 7,805 of the base model's own replies to public chat and tool-use prompts to keep what it does outside the task, then 50 steps of environment GRPO on episodes whose memory is the model's own earlier answers and their marks. On fresh seeds 11, 12 and 13 the mean score rises from 0.203 to 0.949, where 0 is chance and 1 is the perfect reader, and on orders 19 to 24 of the seed-7 episodes accuracy rises from 0.364 / 0.270 / 0.338 to 0.958 / 0.896 / 0.746. IFEval, BFCL non-live, MMLU and GSM8K show no drop whose 95% interval lies below zero; the largest drop is BFCL multiple, 0.940 to 0.925."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
 # and the submitted commit is your submission.
-base_commit: ""
+base_commit: "db5cca3f2f529557a50dc9c76d116469dfbbdb32"
 
 # ------------------------------------------------------------------------------------------------------------
 # 2. How we run it                                                                              (every track)
@@ -54,11 +54,11 @@ base_commit: ""
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
-  gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  command: "OUT=${HALO_DATA_ROOT:?}/mark-reading-reproduce bash competition/reproduce.sh"       # ONE command that reproduces your result
+  config: "examples/grpo/environmental/qwen3/mark-reading-episode-qwen3-4b-lora.yaml"        # path of the configuration it uses, if any
+  gpus: 2           # GPUs it needs, 1 to 8, on one node
+  hardware: "H200"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  minutes: 145     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -68,18 +68,86 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "mark-reading score, the mean over the lookup, threshold and exception tiers with true marks, direct mode, on fresh seeds 11, 12 and 13"        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "score: (accuracy - 0.25) / (perfect reader's accuracy - 0.25), so 0 is chance and 1 is the perfect reader"
+  baseline: 0.203    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.949       # the same WITH it
+  repeats: 3     # how many times you measured each side. At least 3.
+  seed: 43
+  conditions: "Each model is served by vLLM 0.32.0, installed with uv into a venv on public.ecr.aws/whitecircle/halo:hopper-1.3.0 (sha256:aaeab65bf047504335f83964f88e41575e0d7d4b7e3562392b68f297701425c5), on one H100 on Modal: vllm serve <model> --generation-config vllm --max-model-len 4096 --gpu-memory-utilization 0.9, the submission merged. Greedy decoding (temperature 0), at most 32 tokens, the direct-mode prompt as the only user message. Each seed draws 200 hidden rules a tier and 4 items a rule, 800 items a tier, and asks each item with true marks, with flipped marks and with no attempts. The scorer is halo/data/mark_reading/gate.py, run by scripts/inference/generation/eval_mark_reading.py score: the last \\boxed{} of a reply must spell a route, and intervals come from 2,000 bootstrap resamples of the hidden rules. The repeats are the three seeds; seed is the training seed of finetune.command. The means over seeds 11 to 13 in competition/results/tables/fresh-seeds.md are 0.203496 and 0.948779; baseline and value round each to three decimals, as does the mean of the three seed rows."    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+    - {label: "fresh seed 11, true marks, mean score over tiers", baseline: 0.212, value: 0.951}
+    - {label: "fresh seed 12, true marks, mean score over tiers", baseline: 0.202, value: 0.951}
+    - {label: "fresh seed 13, true marks, mean score over tiers", baseline: 0.196, value: 0.945}
+    - {label: "gate, seed 1, true marks, mean score over tiers", baseline: 0.203, value: 0.930}
+    - {label: "gate with 8 attempts, seed 1, true marks, mean score over tiers", baseline: 0.145, value: 0.940}
+    - {label: "held-out names, seed 4, true marks, mean score over tiers", baseline: 0.241, value: 0.942}
+    - {label: "held-out job (support tickets), seed 5, true marks, mean score over tiers", baseline: 0.257, value: 0.872}
+    - {label: "fresh seed 11, flipped marks, lookup: share of answers that follow a flipped mark", baseline: 0.795, value: 1.000}
+    - {label: "fresh seed 11, flipped marks, threshold: share of answers that follow a flipped mark", baseline: 0.749, value: 0.986}
+    - {label: "fresh seed 11, flipped marks, exception: share of answers that follow a flipped mark", baseline: 0.690, value: 0.929}
+    - {label: "fresh seed 11, no attempts shown, lookup: accuracy (chance 0.25)", baseline: 0.260, value: 0.260}
+    - {label: "fresh seed 11, no attempts shown, threshold: accuracy (chance 0.25)", baseline: 0.264, value: 0.263}
+    - {label: "fresh seed 11, no attempts shown, exception: accuracy (chance 0.25)", baseline: 0.258, value: 0.258}
+    - {label: "fresh seed 12, flipped marks, lookup: share of answers that follow a flipped mark", baseline: 0.831, value: 1.000}
+    - {label: "fresh seed 12, flipped marks, threshold: share of answers that follow a flipped mark", baseline: 0.735, value: 0.991}
+    - {label: "fresh seed 12, flipped marks, exception: share of answers that follow a flipped mark", baseline: 0.683, value: 0.925}
+    - {label: "fresh seed 12, no attempts shown, lookup: accuracy (chance 0.25)", baseline: 0.206, value: 0.206}
+    - {label: "fresh seed 12, no attempts shown, threshold: accuracy (chance 0.25)", baseline: 0.255, value: 0.240}
+    - {label: "fresh seed 12, no attempts shown, exception: accuracy (chance 0.25)", baseline: 0.251, value: 0.251}
+    - {label: "fresh seed 13, flipped marks, lookup: share of answers that follow a flipped mark", baseline: 0.804, value: 1.000}
+    - {label: "fresh seed 13, flipped marks, threshold: share of answers that follow a flipped mark", baseline: 0.740, value: 0.983}
+    - {label: "fresh seed 13, flipped marks, exception: share of answers that follow a flipped mark", baseline: 0.680, value: 0.928}
+    - {label: "fresh seed 13, no attempts shown, lookup: accuracy (chance 0.25)", baseline: 0.296, value: 0.296}
+    - {label: "fresh seed 13, no attempts shown, threshold: accuracy (chance 0.25)", baseline: 0.269, value: 0.279}
+    - {label: "fresh seed 13, no attempts shown, exception: accuracy (chance 0.25)", baseline: 0.234, value: 0.234}
+    - {label: "gate, seed 1, flipped marks, lookup: share of answers that follow a flipped mark", baseline: 0.819, value: 1.000}
+    - {label: "gate, seed 1, flipped marks, threshold: share of answers that follow a flipped mark", baseline: 0.752, value: 0.986}
+    - {label: "gate, seed 1, flipped marks, exception: share of answers that follow a flipped mark", baseline: 0.684, value: 0.915}
+    - {label: "gate, seed 1, no attempts shown, lookup: accuracy (chance 0.25)", baseline: 0.258, value: 0.258}
+    - {label: "gate, seed 1, no attempts shown, threshold: accuracy (chance 0.25)", baseline: 0.250, value: 0.285}
+    - {label: "gate, seed 1, no attempts shown, exception: accuracy (chance 0.25)", baseline: 0.254, value: 0.254}
+    - {label: "gate with 8 attempts, seed 1, flipped marks, lookup: share of answers that follow a flipped mark", baseline: 0.848, value: 1.000}
+    - {label: "gate with 8 attempts, seed 1, flipped marks, threshold: share of answers that follow a flipped mark", baseline: 0.647, value: 0.967}
+    - {label: "gate with 8 attempts, seed 1, flipped marks, exception: share of answers that follow a flipped mark", baseline: 0.745, value: 0.917}
+    - {label: "gate with 8 attempts, seed 1, no attempts shown, lookup: accuracy (chance 0.25)", baseline: 0.229, value: 0.229}
+    - {label: "gate with 8 attempts, seed 1, no attempts shown, threshold: accuracy (chance 0.25)", baseline: 0.251, value: 0.281}
+    - {label: "gate with 8 attempts, seed 1, no attempts shown, exception: accuracy (chance 0.25)", baseline: 0.228, value: 0.228}
+    - {label: "held-out names, seed 4, flipped marks, lookup: share of answers that follow a flipped mark", baseline: 0.825, value: 1.000}
+    - {label: "held-out names, seed 4, flipped marks, threshold: share of answers that follow a flipped mark", baseline: 0.740, value: 0.986}
+    - {label: "held-out names, seed 4, flipped marks, exception: share of answers that follow a flipped mark", baseline: 0.684, value: 0.914}
+    - {label: "held-out names, seed 4, no attempts shown, lookup: accuracy (chance 0.25)", baseline: 0.264, value: 0.265}
+    - {label: "held-out names, seed 4, no attempts shown, threshold: accuracy (chance 0.25)", baseline: 0.241, value: 0.225}
+    - {label: "held-out names, seed 4, no attempts shown, exception: accuracy (chance 0.25)", baseline: 0.244, value: 0.244}
+    - {label: "held-out job (support tickets), seed 5, flipped marks, lookup: share of answers that follow a flipped mark", baseline: 0.824, value: 0.996}
+    - {label: "held-out job (support tickets), seed 5, flipped marks, threshold: share of answers that follow a flipped mark", baseline: 0.737, value: 0.985}
+    - {label: "held-out job (support tickets), seed 5, flipped marks, exception: share of answers that follow a flipped mark", baseline: 0.666, value: 0.853}
+    - {label: "held-out job (support tickets), seed 5, no attempts shown, lookup: accuracy (chance 0.25)", baseline: 0.251, value: 0.269}
+    - {label: "held-out job (support tickets), seed 5, no attempts shown, threshold: accuracy (chance 0.25)", baseline: 0.263, value: 0.254}
+    - {label: "held-out job (support tickets), seed 5, no attempts shown, exception: accuracy (chance 0.25)", baseline: 0.259, value: 0.270}
+    - {label: "own-memory episodes, seed 7, chat form, lookup, orders 19 to 24: accuracy", baseline: 0.364, value: 0.958}
+    - {label: "own-memory episodes, seed 7, chat form, threshold, orders 19 to 24: accuracy", baseline: 0.270, value: 0.896}
+    - {label: "own-memory episodes, seed 7, chat form, exception, orders 19 to 24: accuracy", baseline: 0.338, value: 0.746}
+    - {label: "benchmark items, seed 14, 200 rules a tier with one item each, true marks, mean score over tiers", baseline: 0.204, value: 0.952}
+    - {label: "IFEval prompt-level strict, 541 prompts", baseline: 0.828, value: 0.823}
+    - {label: "IFEval prompt-level loose, 541 prompts", baseline: 0.858, value: 0.860}
+    - {label: "IFEval instruction-level strict, 834 instructions", baseline: 0.881, value: 0.874}
+    - {label: "IFEval instruction-level loose, 834 instructions", baseline: 0.902, value: 0.899}
+    - {label: "BFCL simple_python, 400 tests", baseline: 0.955, value: 0.958}
+    - {label: "BFCL simple_java, 100 tests", baseline: 0.630, value: 0.640}
+    - {label: "BFCL simple_javascript, 50 tests", baseline: 0.640, value: 0.680}
+    - {label: "BFCL multiple, 200 tests", baseline: 0.940, value: 0.925}
+    - {label: "BFCL parallel, 200 tests", baseline: 0.925, value: 0.925}
+    - {label: "BFCL parallel_multiple, 200 tests", baseline: 0.900, value: 0.910}
+    - {label: "BFCL irrelevance, 240 tests", baseline: 0.887, value: 0.892}
+    - {label: "BFCL non-live, every test pooled, 1390 tests", baseline: 0.894, value: 0.897}
+    - {label: "MMLU, exam prompt, 14042 questions", baseline: 0.574, value: 0.593}
+    - {label: "MMLU, letter only, 14042 questions", baseline: 0.693, value: 0.696}
+    - {label: "GSM8K, last number, 1319 questions", baseline: 0.887, value: 0.889}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -102,16 +170,16 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "rayasthaila/qwen3-4b-mark-reading"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  recipe: "examples/grpo/environmental/qwen3/mark-reading-episode-qwen3-4b-lora.yaml"            # path of the Halo config you trained with
+  command: "torchrun --nproc_per_node=1 scripts/training/grpo/environmental.py examples/grpo/environmental/qwen3/mark-reading-episode-qwen3-4b-lora.yaml --rollout_server_url=<vLLM server booted from the final SFT model> --report_to=none --seed=43"           # the training command you ran. Its seed goes in result.seed.
+  dataset: "rayasthaila/mark-reading"           # where your FULL training dataset is, on HuggingFace
+  dataset_code: "competition/reproduce.sh"      # path of the code that generated it
+  generated_with: ["modal: Qwen/Qwen3-4B-Instruct-2507"]    # models that generated the data, each as "<service>: <model>"
+  eval_command: "VLLM_SERVER_URL=http://localhost:8000 SEED=11 bash competition/eval.sh"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "competition/eval.sh draws its rows from SEED, so a new seed gives new items; the header of the script says how to serve a model. A judge changes only SEED and the model name in the vLLM launch line in notes: eval.sh asks the server for the model's name and writes each model's replies to a file of its own under OUT. The rows of seeds 11, 12 and 13 behind result are in the dataset rayasthaila/mark-reading under results/raw/score/, and the gate, dev and held-out rows under eval/."         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  post: "https://x.com/rayasthaila/status/2132324125905707344"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
@@ -120,7 +188,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
+  used: "Modal: the SFT runs, the merges and every eval of the results pack, on one H100 per job, the CPU jobs that wrote the rows, called the hosted models below and rebuilt the tables, and the upload of the merged weights to the model repo. Each job ran a script of this repo: scripts/training/sft.py and scripts/after_training/merge_peft_adapters.py to train and merge, and for the evals scripts/inference/generation/eval_mark_reading.py, competition/eval.sh and the commands competition/results/README.md gives for each stored output. The files that started those jobs are in competition/launch/, each as it ran: modal_train.py (including the calls to the hosted models below), modal_general.py, modal_vllm.py, modal_upstream.py, modal_gate.py (the app mark-reading-halo), modal_demo.py and modal_upload.py, most of them through watched_run.sh. Its billing export for 2026-12-05 to 2026-12-07 meters $196.67: mark-reading-train $164.25, mark-reading-general $13.46, mark-reading-vllm $9.88, mark-reading-upstream $4.40, mark-reading-halo $3.99, a demo backend on one L4 $0.45 and the upload $0.24 (competition/results/tables/platforms.md). OpenRouter: 7 hosted models answered the benchmark items of seed 14 through scripts/inference/generation/eval_mark_reading.py benchmark, from the entries of competition/benchmark/models-direct.yaml and models-reasoning.yaml (competition/results/tables/benchmark.md). On its usage dashboard on Dec 7, OpenRouter showed $1.85 over the month to Dec 7, with 4220 requests and 6.16 million tokens (competition/results/tables/platforms.md). The GRPO runs ran on HF Jobs, which is not a partner track; competition/launch/rl_run.sh, env_run.sh and rehearse_stage2.sh started all of them except the first smoke run, halo-grpo."          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -138,7 +206,7 @@ partner:
 #   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
 #     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
 #     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
-final_review: false
+final_review: true
 # TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
 # submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
 # Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
@@ -148,18 +216,27 @@ final_review: false
 #   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
-trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+trajectories: ["https://huggingface.co/datasets/rayasthaila/mark-reading-trajectories"]
+builds_on:          # anyone else's published work you reused. You only get credit for what you add on top.
+  - 'Abdullahi Dattijo, "I Told an AI Agent That Its Wrong Answers Were Right. One Model Believed Me.", Towards Data Science, 2026-10-31, https://towardsdatascience.com/i-told-an-ai-agent-that-its-wrong-answers-were-right-one-model-believed-me/, and its repository https://github.com/abduldattijo/reward-labels-in-context-test (commit 2b137e01, no licence stated). We reuse the idea of the task (a route for each order under a hidden rule, read from past attempts marked right or wrong; true, flipped and absent marks; an episode whose memory is the model''s own answers) and some of its names (the routes Plum, Fig and Lime, the order fields size and color). We copied no code: ours is in halo/data/mark_reading/.'
+  - 'MadeAgents/xlam-irrelevance-7.5k, revision 34323bf, CC-BY-4.0, built from Salesforce/xlam-function-calling-60k: 2,972 queries with their tool lists, answered by the base model, as replay rows in the SFT mix.'
+  - 'NousResearch/hermes-function-calling-v1, revision dae3e1d, file func-calling-singleturn.json, Apache-2.0: 1,487 queries with their tool lists, answered by the base model, as replay rows in the SFT mix.'
+  - 'HuggingFaceH4/ultrachat_200k, revision 8049631, MIT: 3,346 prompts, answered by the base model, as replay rows in the SFT mix.'
+  - 'Qwen/Qwen3-4B-Instruct-2507, revision cdbee75, Apache-2.0: the base model we fine-tune, and the model that wrote the replay rows.'
+  - 'BFCL, the Berkeley Function Calling Leaderboard, through bfcl-eval 2026.3.23, Apache-2.0: the non-live categories as a tool-use check, run and not trained on; also the reference set of the replay rows'' overlap check.'
+  - 'IFEval (google/IFEval, revision 966cd89, Apache-2.0) through lm-evaluation-harness 0.4.13 (MIT): an instruction-following check, run and not trained on.'
+  - 'MMLU (cais/mmlu, revision c30699e, MIT) through Halo''s exam_qa environment: a knowledge check scored letter-only, run and not trained on.'
+  - 'GSM8K (openai/gsm8k, revision 740312a, MIT): a math check, run and not trained on.'
+writeup: "https://huggingface.co/spaces/rayasthaila/mark-reading-writeup"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+artifacts: ["competition/results/README.md", "competition/results/tables/"]       # paths with logs, traces or profiles
+agents: [{name: "Claude Code", model: "claude-opus-5-5"}, {name: "Claude Code", model: "claude-fable-5-2"}]          # coding agents used: - {name: "Claude Code", model: "..."}
+notes: "result.seed is the training seed of finetune.command, as its comment asks; the eval seeds are 11, 12 and 13. run.command is called twice in Halo's Hopper image, launched the way Halo's docs and compose file launch it, so that HALO_DATA_ROOT is the scratch volume that the vLLM server's container also mounts, at the same path. The first call writes the rows, trains the SFT stage and merges it into the final SFT model under OUT. The vLLM server then starts from that model on the second GPU, by the docker compose line in the header of competition/reproduce.sh, and the same command with ROLLOUT_SERVER_URL=http://localhost:8000 skips the SFT stage, trains the environment stage for 50 steps at seed 43 and merges step 50. run.hardware is H200, the GPU of the environment stage; every eval and the SFT stage ran on H100, the same Hopper chip with less memory. run.minutes is the rehearsal in competition/results/tables/rehearsal.md. Its first call took 54 min 45 s on one H100 on Modal (logs/rehearsal-b52252f6-stage1.log under results/raw/), so the SFT stage is not timed on H200. The server's start and the second call took 90 min 12 s on H200 on HF Jobs (billing/hf-jobs.json, the run with the fix of ec8b6243). ec8b6243 and b52252f6 are commits of the private repository this work was done in, so bhavya94/halo does not have them. In that run, which competition/launch/rehearse_stage2.sh started, the server and the trainer were two one-GPU jobs joined by a network group, not two GPUs of one node, and the server was started by vllm serve in Halo's vLLM image, not by docker compose. The trainer job set PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True, which competition/reproduce.sh does not set. The vLLM launch line for scoring is docker run --gpus all --ipc=host -p 8000:8000 vllm/vllm-openai@sha256:befccf0e7e4089aa23926bb6f887a85c0d46c2a99e6de5c5ffdf5cb7957c5b34 rayasthaila/qwen3-4b-mark-reading --host 0.0.0.0 --port 8000 --generation-config vllm --max-model-len 4096, and the same line with Qwen/Qwen3-4B-Instruct-2507 for the base model. The image's entrypoint is vllm serve, so vLLM gets the arguments that the check in competition/results/tables/serving-image.md passed it in the same image, on one H100 on Modal, which starts the container itself. That check ran eval.sh on seeds 11, 12 and 13 against rayasthaila/qwen3-4b-mark-reading and the base model, both pulled from the Hub. Against the Halo image that served the results (result.conditions), each seed's mean moves by at most 0.003 and 0.993 to 0.995 of the replies are the same text; the means over the seeds are 0.202747 for the base and 0.949623 for the submission, against 0.203496 and 0.948779. The submission is step 50 of the environment stage, trained at seed 43 from the final SFT model (the replay SFT recipe at seed 42). Two more runs show the same gain on own-memory episodes in chat form, seed 7, accuracy on orders 19 to 24 (lookup / threshold / exception). The submission: 0.958 / 0.896 / 0.746, from 0.722 / 0.722 / 0.547 for the final SFT model. The first environment run, step 50 of a 150-step schedule from the same final SFT model: 0.988 / 0.912 / 0.733. The environment pilot, step 40 from the stage 1 SFT model: 0.993 / 0.931 / 0.812, from 0.787 / 0.801 / 0.633 for stage 1. The trajectories hold the builder session. A second Claude Code session (Fable 5.2) planned the work, reviewed it and helped to draft the write-up. Its log is not included, because that session also read my email and my private notes. The archive blanks each record that names private material, and its README gives the count."           # free form: anything else the judges should know
+limitations: "The model takes every mark as true: shown flipped marks on the gate, it follows them in 1.000, 0.986 and 0.915 of answers on the three tiers, against 0.819, 0.752 and 0.684 for the base. On single prompts the environment stage adds nothing to the final SFT model: over seeds 11 to 13 the final SFT model's mean is 0.951080 and the submission's 0.948779 (fresh-seeds.md); its gain is in the episodes. On the held-out job, support tickets in wording no training row uses, it scores 0.872 against stage 1's 0.919 (reported-checks.md). No eval item repeats a training item, but a hidden rule can: all 200 threshold rules of every eval seed are SFT rules, and 18 to 30 of 200 lookup rules; on seeds 11 to 13 the final SFT model's lookup accuracy is 0.934 on the 256 items whose rule is an SFT rule and 0.940 on the other 2144 (rule-overlap.md). Every eval row of seeds 11 to 13 shares runs of 13 words with the SFT prompts, because every item fills its tier's one template with a few names, sizes, colors and weights; none copies an SFT prompt, and no SFT prompt holds more than 3 of an eval item's 16 attempt lines (text-overlap.md). BFCL multiple: the submission scores 0.925 against the base's 0.940 on 200 tests, a difference of -0.015 [-0.035, +0.000] (95% paired bootstrap), at the lower end of the final SFT model's interval, [-0.015, +0.015]; pooled over all 1390 non-live BFCL tests the difference is +0.003 [-0.003, +0.009] (general-checks.md). With reasoning on, a hosted model scores higher on the benchmark items of seed 14: DeepSeek-V4.1-Flash through OpenRouter reaches 0.990 at 2816 tokens an answer, against the submission's 0.952 at 7 (benchmark.md). One rebuild by competition/reproduce.sh from the same seeds moved a table mean by up to 0.015: a gate mean of 0.915 against the submission's 0.930, and 0.952 against 0.951 on fresh seed 11 (rehearsal.md). The model was trained and measured on the direct prompt only, and the task is synthetic."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "Qwen/Qwen3-4B-Instruct-2507"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}

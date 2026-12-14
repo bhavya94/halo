@@ -1,0 +1,48 @@
+# Open models in direct mode for `eval_mark_reading.py benchmark`: greedy, 32 tokens, the prompt's last line asking
+# for the boxed route alone. Each answered with no reasoning on a probe. Left out: Llama 4 Scout and Gemma 4 31B
+# explained past 32 tokens on most probe rows. OpenRouter routes each request to a provider of its choosing.
+- name: openrouter--mistralai--mistral-small-3.2-24b-instruct--direct
+  model: mistralai/mistral-small-3.2-24b-instruct
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  mode: direct
+  max_tokens: 32
+  temperature: 0.0
+  max_workers: 32
+  request_timeout: 120
+- name: openrouter--mistralai--ministral-8b-2512--direct
+  model: mistralai/ministral-8b-2512
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  mode: direct
+  max_tokens: 32
+  temperature: 0.0
+  max_workers: 32
+  request_timeout: 120
+- name: openrouter--meta-llama--llama-4-maverick--direct
+  model: meta-llama/llama-4-maverick
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  mode: direct
+  max_tokens: 32
+  temperature: 0.0
+  max_workers: 4  # its OpenRouter provider rate-limited 32 at a time
+  request_timeout: 120
+- name: openrouter--qwen--qwen3-235b-a22b-2507--direct
+  model: qwen/qwen3-235b-a22b-2507
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  mode: direct
+  max_tokens: 32
+  temperature: 0.0
+  max_workers: 32
+  request_timeout: 120
+- name: openrouter--microsoft--phi-4--direct
+  model: microsoft/phi-4
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  mode: direct
+  max_tokens: 32
+  temperature: 0.0
+  max_workers: 32
+  request_timeout: 120

@@ -1,0 +1,54 @@
+# Online GRPO, reward only — Qwen3-4B LoRA on mark-reading rows: the direct-mode prompt with true marks, rewarded 1
+#   when the last \boxed{} names the hidden rule's route (agent-docs/data/mark-reading-gate.md). Write the rows first,
+#   from rules no SFT row holds, checked against the eval rows:
+#   python scripts/before_training/prepare_mark_reading.py --training rl --seed 2 --mode direct --first_rule 22000
+#     --rules_per_tier 3000 --items_per_rule 1 --output_path mark-reading/rl-seed2.jsonl --exclude <eval rows files>
+# Launch: a vLLM server with --weight-transfer-config '{"backend":"nccl"}' on its own GPU, then
+#   python scripts/training/grpo/online.py <this config> --vllm_server_host=<server>
+# Each step asks 16 prompts for 8 answers each (32 completions x 4 accumulation steps).
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3-4B-Instruct-2507
+attn_implementation: flash_attention_2
+
+# --- Dataset ---
+dataset: ./mark-reading/rl-seed2.jsonl   # prompt (a message list) and answer (the hidden rule's route)
+
+# --- Rewards ---
+rewards:
+  - source: accuracy   # the last \boxed{} equals the answer, weight 1.0
+
+# --- GRPO Hyperparameters ---
+num_generations: 8          # answers per prompt; each is scored against the mean of its group
+temperature: 1.0
+beta: 0.0                   # no KL term against the base
+num_iterations: 1           # one gradient pass per batch of answers
+scale_rewards: group        # advantage = (reward - group mean) / group std
+epsilon: 0.15
+loss_type: grpo
+max_completion_length: 32   # a boxed route takes about 7 tokens
+
+# --- Training ---
+per_device_train_batch_size: 32
+gradient_accumulation_steps: 4
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-05
+lr_scheduler_type: constant
+max_steps: 500
+
+# --- LoRA ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_dropout: 0.0
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# --- vLLM Generation ---
+use_vllm: true
+vllm_mode: server
+
+# --- Output ---
+output_dir: checkpoints/online-grpo-qwen3-4b-mark-reading-lora
+save_steps: 125
+logging_first_step: true

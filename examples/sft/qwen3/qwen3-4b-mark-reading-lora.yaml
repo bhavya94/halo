@@ -1,0 +1,57 @@
+# SFT — Qwen3-4B LoRA on mark-reading rows: the direct-mode prompt with true marks, answered by the perfect reader's
+#   pick in \boxed{} (agent-docs/data/mark-reading-gate.md). Write the rows first, checked against the eval rows:
+#   python scripts/before_training/prepare_mark_reading.py --training sft --seed 2 --mode direct --rules_per_tier 16000
+#     --items_per_rule 1 --output_path mark-reading/sft-seed2.jsonl --exclude <eval rows files>
+# Every checkpoint is kept (no save_total_limit), so the dev set can score several of them after the run.
+# Launch: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/sft.py <this config>
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3-4B-Instruct-2507
+
+# --- Dataset ---
+dataset:
+- ./mark-reading/sft-seed2.jsonl
+conversation_field: messages
+assistant_message_template: "<|im_start|>assistant\n"
+test_size: 0.01
+
+# --- LoRA ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules:
+- q_proj
+- k_proj
+- v_proj
+- o_proj
+- gate_proj
+- up_proj
+- down_proj
+
+# --- Training ---
+per_device_train_batch_size: 4
+per_device_eval_batch_size: 4
+num_train_epochs: 1.0
+gradient_accumulation_steps: 4
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 1.0e-04
+lr_scheduler_type: cosine
+warmup_steps: 32
+
+# --- Sequence Length & Packing ---
+max_length: 4096
+packing: true
+
+# --- Output ---
+output_dir: checkpoints/sft-qwen3-4b-mark-reading-lora
+eval_strategy: steps
+eval_steps: 50
+save_steps: 50
+resume_from_checkpoint: true
+
+# --- Logging ---
+logging_first_step: true
+
+# --- Data ---
+dataloader_num_workers: 4

@@ -36,11 +36,12 @@ _ENV_KWARGS = {
     "react_search": {},
     "qa_search": {},
     "mcp": {},
+    "mark_reading_episode": {},
 }
 
 # The turn budget each env class declares; absent means the base 10. Written out, since deriving it from the classes
 # the overview must describe would make the check agree with itself.
-_CLASS_DEFAULT_MAX_TURNS = {"code_contests": 15, "codeforces": 15, "swe": 20, "exam_qa": 8}
+_CLASS_DEFAULT_MAX_TURNS = {"code_contests": 15, "codeforces": 15, "swe": 20, "exam_qa": 8, "mark_reading_episode": 14}
 
 # The environments whose reward grades only against ``context["answer"]``. Written out for the same reason.
 _REQUIRES_ANSWER = {"code_contests", "codeforces", "exam_qa", "qa_search", "react_math", "react_search", "swe"}
@@ -263,11 +264,13 @@ def test_every_search_environment_takes_its_backend_from_the_config(env_type, mo
 
 
 def test_the_search_table_names_every_environment_that_registers_web_search():
-    """A preset gaining ``web_search`` must arrive in the table above."""
+    """A preset gaining ``web_search`` must arrive in the table above. An environment with no tool registry (the
+    mark-reading episode) registers no tool."""
     registering = set()
     for env_type, kwargs in _ENV_KWARGS.items():
         env = build_environment(env_type, {**kwargs, **_SEARCH_ENV_KWARGS.get(env_type, {})})
-        if "web_search" in env.registry.names():
+        registry = getattr(env, "registry", None)
+        if registry is not None and "web_search" in registry.names():
             registering.add(env_type)
     assert registering == set(_SEARCH_ENV_KWARGS)
 

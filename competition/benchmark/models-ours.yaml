@@ -1,0 +1,31 @@
+# The base model and ours in direct mode, each served by vLLM on localhost under the name given as model (no key):
+# the final SFT model, step 50 of the first environment run (a 150-step schedule) and the submission, step 50 of
+# the environment stage at seed 43.
+- name: local--Qwen--Qwen3-4B-Instruct-2507--direct
+  model: Qwen/Qwen3-4B-Instruct-2507
+  base_url: http://127.0.0.1:8000/v1
+  mode: direct
+  max_tokens: 32
+  temperature: 0.0
+  max_workers: 128
+- name: local--final-sft--direct
+  model: final-sft
+  base_url: http://127.0.0.1:8000/v1
+  mode: direct
+  max_tokens: 32
+  temperature: 0.0
+  max_workers: 128
+- name: local--first-environment-run-step-50--direct
+  model: environment-step-50
+  base_url: http://127.0.0.1:8000/v1
+  mode: direct
+  max_tokens: 32
+  temperature: 0.0
+  max_workers: 128
+- name: local--submission-seed-43--direct
+  model: submission-seed-43
+  base_url: http://127.0.0.1:8000/v1
+  mode: direct
+  max_tokens: 32
+  temperature: 0.0
+  max_workers: 128

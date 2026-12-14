@@ -1,0 +1,47 @@
+# DPO — Qwen3-4B LoRA on mark-reading pairs: two of the base model's own sampled answers to one direct-mode prompt,
+#   the one naming the hidden rule's route chosen (agent-docs/data/mark-reading-gate.md). Write the pairs first:
+#   python scripts/before_training/prepare_mark_reading.py --training rl --seed 2 --mode direct --first_rule 16000
+#     --rules_per_tier 6000 --items_per_rule 1 --output_path mark-reading/sample-seed2.jsonl --exclude <eval rows>
+#   eval_mark_reading.py run on those rows 8 times, --temperature 1.0 --seed 0 to 7, then
+#   python scripts/before_training/prepare_mark_reading_preferences.py --kind dpo --rows mark-reading/sample-seed2.jsonl
+#     --replies <the 8 runs> --seed 2 --output_path mark-reading/dpo-seed2.jsonl
+# Under LoRA the reference is the base with the adapter turned off, so no second model is loaded.
+# Launch: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python scripts/training/preference/dpo.py <this config>
+
+# --- Model ---
+model_name_or_path: Qwen/Qwen3-4B-Instruct-2507
+
+# --- Dataset ---
+dataset:
+- ./mark-reading/dpo-seed2.jsonl
+test_size: 0.01
+
+# --- DPO ---
+beta: 0.1            # strength of the pull toward the reference; the loss is -log sigmoid(beta x margin)
+loss_type: sigmoid
+
+# --- LoRA ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_dropout: 0.0
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+
+# --- Training ---
+per_device_train_batch_size: 8
+gradient_accumulation_steps: 2
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+learning_rate: 5.0e-06
+lr_scheduler_type: cosine
+warmup_steps: 20
+num_train_epochs: 1.0
+max_length: 2048
+generate_eval_examples: false
+
+# --- Output ---
+output_dir: checkpoints/dpo-qwen3-4b-mark-reading-lora
+eval_strategy: steps
+eval_steps: 125
+save_steps: 125
+logging_first_step: true

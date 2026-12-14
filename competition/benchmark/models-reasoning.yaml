@@ -1,0 +1,21 @@
+# Open models in free mode with their reasoning on, for `eval_mark_reading.py benchmark`: the served default sampling
+# and 16,384 tokens, as the gate's free-mode references had. Each was among the cheapest per answer on a probe.
+- name: openrouter--openai--gpt-oss-120b--free
+  model: openai/gpt-oss-120b
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  mode: free
+  max_tokens: 16384
+  temperature: null
+  max_workers: 32
+  request_timeout: 1800
+- name: openrouter--deepseek--deepseek-v4.1-flash--free
+  model: deepseek/deepseek-v4.1-flash
+  base_url: https://openrouter.ai/api/v1
+  api_key_env: OPENROUTER_API_KEY
+  mode: free
+  max_tokens: 16384
+  temperature: null
+  max_workers: 32
+  request_timeout: 1800
+  extra_body: {"reasoning": {"enabled": true}}
